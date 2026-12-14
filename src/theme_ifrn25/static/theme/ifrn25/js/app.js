@@ -605,10 +605,13 @@ const app = Vue.createApp({
 
         handleFilterResponse(data) {
             const chavesDeFiltro = ['periodos', 'semestres', 'disciplinas', 'cursos', 'ambientes', 'modulos'];
+            // Metadados da resposta: não são cursos (ambientes_indisponiveis vira aviso, não aba)
+            const chavesIgnoradas = ['ambientes_indisponiveis'];
 
             this.salasPorCategoria = getSalasIniciais();
 
             Object.keys(data).forEach(key => {
+                if (chavesIgnoradas.includes(key)) return;
                 if (chavesDeFiltro.includes(key)) {
                     // Preenche os selects de filtro ignorando o primeiro item vazio se houver
                     if (Array.isArray(data[key])) {
