@@ -146,6 +146,7 @@ const app = Vue.createApp({
             cursos: [],
             ambientes: [],
             salasPorCategoria: getSalasIniciais(), // Inicializado dinamicamente via banco ou fallback
+            avisoAmbientes: '', // Aviso de ambientes indisponíveis da última carga de diários
             activeTabKey: 'diarios',
             loading: true,
             isTakingLong: false,
@@ -606,7 +607,7 @@ const app = Vue.createApp({
         handleFilterResponse(data) {
             const chavesDeFiltro = ['periodos', 'semestres', 'disciplinas', 'cursos', 'ambientes', 'modulos'];
             // Metadados da resposta: não são cursos (ambientes_indisponiveis vira aviso, não aba)
-            const chavesIgnoradas = ['ambientes_indisponiveis'];
+            const chavesIgnoradas = [window.ErrosRede.CHAVE_AMBIENTES_INDISPONIVEIS];
 
             this.salasPorCategoria = getSalasIniciais();
 
@@ -661,22 +662,24 @@ const app = Vue.createApp({
                 // Só encerra o indicador de carregamento; não apaga progresso já exibido.
                 this.finalizarCarregamentoProgresso();
                 if (falha.causa !== 'navegando' && falha.causa !== 'aba_oculta') {
-                    const texto = `Não foi possível carregar o progresso. ${falha.mensagem}`;
+                    // Há um só aviso na tela: mantém o de ambientes indisponíveis junto com o do progresso
+                    const avisoCursos = this.avisoAmbientes;
+                    const texto = `${avisoCursos ? `${avisoCursos} ` : ''}Não foi possível carregar o progresso. ${falha.mensagem}`;
                     window.ErrosRede.mostrarAviso(window.ErrosRede.comCodigo(texto, falha.eventId), {
-                        aoTentarNovamente: () => this.loadProgress(),
+                        aoTentarNovamente: () => (avisoCursos ? this.filterCards() : this.loadProgress()),
                     });
                 }
             }
         },
         // O servidor devolve a lista parcial quando algum Moodle falha ou não responde a tempo.
+        // Sem ambientes indisponíveis, fecha o aviso de uma carga anterior.
         avisarAmbientesIndisponiveis(ambientes) {
-            if (!ambientes || ambientes.length === 0) return;
-            const nomes = ambientes.map(a => a.titulo).join(', ');
-            this.track('ambientes_indisponiveis', { quantidade: ambientes.length });
-            window.ErrosRede.mostrarAviso(
-                `Não foi possível carregar os cursos de: ${nomes}. Os demais ambientes estão exibidos.`,
-                { aoTentarNovamente: () => this.filterCards() },
-            );
+            this.avisoAmbientes = window.ErrosRede.mensagemAmbientesIndisponiveis(ambientes);
+            if (!this.avisoAmbientes) {
+                window.ErrosRede.fecharAviso();
+                return;
+            }
+            window.ErrosRede.mostrarAviso(this.avisoAmbientes, { aoTentarNovamente: () => this.filterCards() });
         },
         finalizarCarregamentoProgresso() {
             Object.values(this.salasPorCategoria).forEach(cards => {

@@ -12,7 +12,8 @@ workers = int(os.getenv("WEB_CONCURRENCY", default_web_concurrency))
 # Neste modo o WORKER_TIMEOUT só detecta worker travado; o limite por requisição é o
 # DJANGO_MOODLE_BATCH_DEADLINE (settings/integrations.py).
 worker_class = os.getenv("WORKER_CLASS", "gthread")
-threads = int(os.getenv("WORKER_THREADS", 4))
+# Com threads > 1 o Gunicorn troca "sync" por "gthread" sem avisar: só usa threads no gthread
+threads = int(os.getenv("WORKER_THREADS", 4)) if worker_class == "gthread" else 1
 worker_tmp_dir = os.getenv("WORKER_TMP_DIR", "/dev/shm")  # noqa S108
 loglevel = os.getenv("WORKER_LOG_LEVEL", "info")
 timeout = int(os.getenv("WORKER_TIMEOUT", 120))

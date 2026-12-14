@@ -28,9 +28,6 @@ MENSAGEM_FALHA_MOODLE = "Falha de comunicação com o Moodle"
 MOODLE_USUARIO_NAO_ENCONTRADO = "Usuário não encontrado."
 MENSAGEM_PRAZO_MOODLE = "Moodle não respondeu dentro do prazo"
 
-# Consultas simultâneas aos ambientes Moodle numa mesma requisição
-MOODLE_MAX_WORKERS = 3
-
 HTTP_CONNECTION_RETRIES = 1
 HTTP_RETRY_BACKOFF = 0.3
 
@@ -346,12 +343,14 @@ def _consultar_ambientes(funcao, lista_params: list, batch: MoodleBatch, servico
     (resultado None) e a resposta segue com os demais. As threads atrasadas são abandonadas: terminam sozinhas
     e, por isso, `funcao` deve devolver o resultado em vez de alterar estruturas compartilhadas.
     """
-    executor = concurrent.futures.ThreadPoolExecutor(max_workers=MOODLE_MAX_WORKERS)
+    # Uma thread por ambiente (são poucos): nenhum fica na fila atrás de Moodles travados e o prazo vale
+    # igualmente para todos
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(lista_params)))
     try:
         futuros = [executor.submit(funcao, params) for params in lista_params]
         concurrent.futures.wait(futuros, timeout=settings.MOODLE_BATCH_DEADLINE)
     finally:
-        # Não espera as atrasadas; as que ainda nem começaram são canceladas
+        # Não espera as atrasadas
         executor.shutdown(wait=False, cancel_futures=True)
 
     resultados = []
