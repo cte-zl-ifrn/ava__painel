@@ -562,6 +562,7 @@ const app = Vue.createApp({
                 const data = await res.json();
 
                 this.handleFilterResponse(data);
+                this.avisarAmbientesIndisponiveis(data.ambientes_indisponiveis);
                 if (origem) {
                     const total = Object.values(this.salasPorCategoria).reduce((n, cards) => n + cards.length, 0);
                     if (total === 0) {
@@ -663,6 +664,16 @@ const app = Vue.createApp({
                     });
                 }
             }
+        },
+        // O servidor devolve a lista parcial quando algum Moodle falha ou não responde a tempo.
+        avisarAmbientesIndisponiveis(ambientes) {
+            if (!ambientes || ambientes.length === 0) return;
+            const nomes = ambientes.map(a => a.titulo).join(', ');
+            this.track('ambientes_indisponiveis', { quantidade: ambientes.length });
+            window.ErrosRede.mostrarAviso(
+                `Não foi possível carregar os cursos de: ${nomes}. Os demais ambientes estão exibidos.`,
+                { aoTentarNovamente: () => this.filterCards() },
+            );
         },
         finalizarCarregamentoProgresso() {
             Object.values(this.salasPorCategoria).forEach(cards => {

@@ -324,6 +324,100 @@ def test_get_diarios_preserva_outros_ambientes_apos_resposta_invalida(usuario_co
             assert {(d["ambiente"]["id"], d["curso"]["codigo"], d["curso"]["nome"]) for d in result["diarios"]} == {
                 (ava.pk, cursos[ava.pk].codigo, cursos[ava.pk].nome) for ava in ambientes[1:]
             }
+            assert result["ambientes_indisponiveis"] == [
+                {"id": ambiente_com_falha.pk, "titulo": ambiente_com_falha.nome}
+            ]
+
+
+@pytest.fixture
+def moodle_travado():
+    """Faz get_json_api do primeiro ambiente travar até o fim do teste (simula Moodle que não responde)."""
+    import threading
+
+    liberar = threading.Event()
+    yield liberar
+    liberar.set()
+
+
+def test_get_diarios_responde_com_os_demais_quando_um_moodle_estoura_o_prazo(
+    usuario_com_diarios, moodle_travado, settings
+):
+    """Sentry AVA-PAINEL-1CJ: um Moodle travado prendia o worker até o Gunicorn matá-lo (SystemExit: 1)."""
+    import time
+
+    from painel.v1.services import MENSAGEM_PRAZO_MOODLE, get_diarios
+
+    settings.MOODLE_BATCH_DEADLINE = 0.3
+    user, ambientes, cursos = usuario_com_diarios
+    travado = ambientes[0]
+
+    def resposta_moodle(ambiente, servico, **params):
+        if ambiente.pk == travado.pk:
+            moodle_travado.wait(10)
+        return {"diarios": [{"id": 1, "fullname": "Diário", "curso_codigo": cursos[ambiente.pk].codigo}]}
+
+    with (
+        patch("painel.v1.services.get_json_api", side_effect=resposta_moodle),
+        patch("painel.v1.services.sentry_sdk.capture_message") as capture,
+    ):
+        inicio = time.monotonic()
+        result = get_diarios(user.username, q="")
+        duracao = time.monotonic() - inicio
+
+    assert duracao < 3, "a requisição não pode esperar o Moodle travado"
+    assert {d["ambiente"]["id"] for d in result["diarios"]} == {ava.pk for ava in ambientes[1:]}
+    assert result["ambientes_indisponiveis"] == [{"id": travado.pk, "titulo": travado.nome}]
+    capture.assert_called_once_with(MENSAGEM_PRAZO_MOODLE, level="warning")
+
+
+def test_get_diarios_sem_falhas_nao_lista_ambientes_indisponiveis(usuario_com_diarios):
+    from painel.v1.services import get_diarios
+
+    user, ambientes, cursos = usuario_com_diarios
+
+    with patch("painel.v1.services.get_json_api", return_value={"diarios": []}):
+        result = get_diarios(user.username, q="")
+
+    assert result["ambientes_indisponiveis"] == []
+
+
+def test_get_progresso_responde_com_os_demais_quando_um_moodle_estoura_o_prazo(
+    usuario_com_diarios, moodle_travado, settings
+):
+    import threading
+    import time
+
+    from painel.v1.services import get_progresso
+
+    settings.MOODLE_BATCH_DEADLINE = 0.3
+    user, ambientes, _ = usuario_com_diarios
+    travado = ambientes[0]
+    concluiu_atrasado = threading.Event()
+
+    def resposta_moodle(ambiente, servico, **params):
+        if ambiente.pk == travado.pk:
+            moodle_travado.wait(10)
+            concluiu_atrasado.set()
+        return [{"id": ambiente.pk, "progress": 50}]
+
+    with (
+        patch("painel.v1.services.get_json_api", side_effect=resposta_moodle),
+        patch("painel.v1.services.sentry_sdk.capture_message"),
+    ):
+        inicio = time.monotonic()
+        result = get_progresso(user.username)
+        duracao = time.monotonic() - inicio
+
+        assert duracao < 3, "a requisição não pode esperar o Moodle travado"
+        assert {p["ambiente_id"] for p in result["progresso"]} == {ava.pk for ava in ambientes[1:]}
+        assert result["ambientes_indisponiveis"] == [{"id": travado.pk, "titulo": travado.nome}]
+
+        # A thread atrasada termina depois da resposta e não pode alterá-la
+        moodle_travado.set()
+        assert concluiu_atrasado.wait(5)
+        time.sleep(0.1)
+
+    assert {p["ambiente_id"] for p in result["progresso"]} == {ava.pk for ava in ambientes[1:]}
 
 
 @pytest.mark.django_db
