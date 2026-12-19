@@ -69,6 +69,8 @@ data:
   WEB_CONCURRENCY: "5"
   WORKER_THREADS: "4"
   WORKER_LOG_LEVEL: "debug"
+  # Prazo de cada chamada a um Moodle; abaixo do prazo do conjunto
+  DJANGO_HTTP_CALL_DEADLINE: "10"
   # Prazo total das consultas aos Moodles; abaixo do WORKER_TIMEOUT
   DJANGO_MOODLE_BATCH_DEADLINE: "12"
   HOSTNAME: "web1"
